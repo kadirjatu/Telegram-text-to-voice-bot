@@ -1,0 +1,1 @@
+- [Python services in this pnpm-artifact workspace](python-services-outside-artifacts.md) — no artifact type fits a polling bot/service; run it as a plain root-level `configureWorkflow`, not `createArtifact`.
