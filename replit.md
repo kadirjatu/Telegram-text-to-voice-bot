@@ -39,6 +39,8 @@ A Telegram bot that converts text into natural-sounding voice messages using Mic
 - `/voice` → sets a saved default language/voice for reference via `/myvoice`; `/autodetect` re-enables automatic language detection as a one-tap option in the per-request picker.
 - `/settings` → adjust speech rate, pitch, and volume; `/myvoice` shows current saved settings; `/cancel` stops an in-progress generation.
 - `/app` → opens the Telegram Mini App (same feature, simple purple/pink web UI): type text, tap a language chip, tap Male/Female, get an audio player + download link. Single text request only (up to 5000 characters), no chunking, by design (kept simple).
+- The Mini App also opens from the persistent Menu Button (the icon beside the message input's emoji/attachment icon), set once at bot startup via `set_chat_menu_button` — not just the inline "Open Mini App" button in chat.
+- Every conversion (bot and mini app) first **translates** the text into the language the user picked (via `tts/translator.py`, Google Translate free endpoint through `deep-translator`), then speaks the translated text — so the output is always actually in the chosen language, not the original words read with that language's accent. Falls back to the original text if translation fails.
 - Long text via the bot (>5000 characters) is automatically split into sequential voice messages; the mini app caps at 5000 characters per request.
 - Works in private chats, groups, and supergroups.
 

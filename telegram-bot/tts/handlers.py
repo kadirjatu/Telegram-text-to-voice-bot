@@ -26,7 +26,7 @@ from telegram.ext import (
     filters,
 )
 
-from . import config, generator, utils, voices
+from . import config, generator, translator, utils, voices
 
 log = utils.get_logger()
 
@@ -237,6 +237,7 @@ async def _run_tts(
 
     if voice_override:
         voice = voice_override
+        language = language_label
     else:
         # Fallback path (kept for any future caller that already knows the
         # voice it wants, e.g. the mini app). The Telegram bot flow above
@@ -249,6 +250,11 @@ async def _run_tts(
         voice = voices.voice_for(language, prefs.get("gender", config.DEFAULT_GENDER))
         if not voice:
             voice = voices.voice_for(config.DEFAULT_LANGUAGE, config.DEFAULT_GENDER)
+
+    # The spoken output must actually be in the chosen language, not just the
+    # original words read with that language's accent -- translate first.
+    if language:
+        text = translator.translate_text(text, language)
 
     chunks = utils.split_text(text)
     if not chunks:

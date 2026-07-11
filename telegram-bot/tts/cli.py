@@ -16,7 +16,7 @@ import asyncio
 import json
 import sys
 
-from . import config, generator, voices
+from . import config, generator, translator, voices
 
 
 def _cmd_languages() -> dict:
@@ -48,6 +48,10 @@ async def _cmd_generate(payload: dict) -> dict:
     voice = voices.voice_for(language, gender)
     if not voice:
         return {"ok": False, "error": "voice_not_available"}
+
+    # Match the bot: the spoken output must be in the chosen language, not
+    # just the original words read with that language's accent.
+    text = translator.translate_text(text, language)
 
     try:
         result = await generator.generate_voice_note(

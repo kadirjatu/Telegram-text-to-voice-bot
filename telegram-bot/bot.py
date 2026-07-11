@@ -12,7 +12,13 @@ from __future__ import annotations
 
 import sys
 
-from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
+from telegram import (
+    InlineKeyboardButton,
+    InlineKeyboardMarkup,
+    MenuButtonWebApp,
+    Update,
+    WebAppInfo,
+)
 from telegram.ext import Application, CommandHandler, ContextTypes
 
 from tts import config as tts_config
@@ -65,6 +71,22 @@ async def app_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
     )
 
 
+async def _post_init(application: Application) -> None:
+    """Sets the persistent Menu Button (the icon next to the message input,
+    beside the emoji/attachment icon) to open the Mini App directly --
+    the "traditional" way users expect to launch a Telegram Web App."""
+    if not tts_config.MINI_APP_URL:
+        log.warning("MINI_APP_URL not set; skipping chat menu button setup.")
+        return
+    await application.bot.set_chat_menu_button(
+        menu_button=MenuButtonWebApp(
+            text="Text to Voice",
+            web_app=WebAppInfo(url=tts_config.MINI_APP_URL),
+        )
+    )
+    log.info("Chat menu button set to open the Mini App.")
+
+
 def build_application() -> Application:
     if not tts_config.BOT_TOKEN:
         log.error("TELEGRAM_BOT_TOKEN is not set.")
@@ -73,7 +95,7 @@ def build_application() -> Application:
             "Set it as a secret and restart the bot."
         )
 
-    app = Application.builder().token(tts_config.BOT_TOKEN).build()
+    app = Application.builder().token(tts_config.BOT_TOKEN).post_init(_post_init).build()
 
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
