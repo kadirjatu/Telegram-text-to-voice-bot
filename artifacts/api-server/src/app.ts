@@ -3,6 +3,7 @@ import cors from "cors";
 import pinoHttp from "pino-http";
 import router from "./routes";
 import { logger } from "./lib/logger";
+import { MINI_APP_PUBLIC_DIR } from "./lib/pythonBridge";
 
 const app: Express = express();
 
@@ -28,6 +29,9 @@ app.use(
 app.use(cors());
 app.use(express.json());
 app.use(express.urlencoded({ extended: true }));
+
+// Static mini app UI, served alongside the API under the same /api prefix.
+app.use("/api/app", express.static(MINI_APP_PUBLIC_DIR));
 
 app.use("/api", router);
 

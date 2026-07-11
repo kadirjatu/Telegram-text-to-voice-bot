@@ -35,6 +35,11 @@ log = utils.get_logger()
 _AWAITING_TEXT: set[tuple[int, int]] = set()
 _ACTIVE_CANCEL_EVENTS: dict[tuple[int, int], asyncio.Event] = {}
 
+# Holds the text waiting for a language + gender pick, keyed by (chat_id, user_id).
+# Every /tts request goes through this -- we always ask, we never silently
+# reuse the saved default voice for the actual conversion.
+_PENDING: dict[tuple[int, int], dict] = {}
+
 
 def _state_key(update: Update) -> tuple[int, int]:
     chat = update.effective_chat
@@ -58,7 +63,7 @@ async def tts_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> Non
 
     if direct_text:
         _AWAITING_TEXT.discard(key)
-        await _run_tts(update, context, direct_text)
+        await _start_voice_selection(update, context, direct_text)
         return
 
     _AWAITING_TEXT.add(key)
@@ -83,7 +88,120 @@ async def text_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
         return  # not something this feature should react to
 
     _AWAITING_TEXT.discard(key)
-    await _run_tts(update, context, update.effective_message.text or "")
+    await _start_voice_selection(update, context, update.effective_message.text or "")
+
+
+# ---------------------------------------------------------------------------
+# Language + gender picker -- asked on every /tts request, before generating.
+# ---------------------------------------------------------------------------
+
+
+async def _start_voice_selection(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
+    message = update.effective_message
+    key = _state_key(update)
+    text = text.strip()
+
+    if not text:
+        await message.reply_text("That message had no text in it, so there's nothing to convert.")
+        return
+
+    if len(text) > config.MAX_TOTAL_CHAR_LIMIT:
+        await message.reply_text(
+            f"That's too long ({len(text)} characters). Please send up to "
+            f"{config.MAX_TOTAL_CHAR_LIMIT} characters at a time."
+        )
+        return
+
+    _PENDING[key] = {"text": text}
+    await message.reply_text(
+        "Is text ke liye language chuno (ya Auto-detect):",
+        reply_markup=_flow_language_keyboard(),
+    )
+
+
+def _flow_language_keyboard() -> InlineKeyboardMarkup:
+    names = voices.language_list()
+    rows = [[InlineKeyboardButton("\U0001F310 Auto-detect", callback_data="ftl:auto")]]
+    rows += [
+        [InlineKeyboardButton(names[i], callback_data=f"ftl:{names[i]}")]
+        + (
+            [InlineKeyboardButton(names[i + 1], callback_data=f"ftl:{names[i + 1]}")]
+            if i + 1 < len(names)
+            else []
+        )
+        for i in range(0, len(names), 2)
+    ]
+    for name in voices.UNSUPPORTED_LANGUAGES:
+        rows.append([InlineKeyboardButton(f"{name} (limited)", callback_data=f"ftlx:{name}")])
+    return InlineKeyboardMarkup(rows)
+
+
+def _flow_gender_keyboard(language: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        [
+            [
+                InlineKeyboardButton(f"{language} Male", callback_data="ftg:male"),
+                InlineKeyboardButton(f"{language} Female", callback_data="ftg:female"),
+            ]
+        ]
+    )
+
+
+async def flow_callback(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    """Handles the language/gender buttons shown before every conversion."""
+    query = update.callback_query
+    await query.answer()
+    key = _state_key(update)
+    data = query.data
+    pending = _PENDING.get(key)
+
+    if data.startswith("ftlx:"):
+        language = data.split(":", 1)[1]
+        note = voices.UNSUPPORTED_LANGUAGES.get(language, "This language isn't available yet.")
+        await query.edit_message_text(
+            f"{html.escape(language)}: {note}\nKisi doosri language ke liye /tts dobara try karo."
+        )
+        return
+
+    if pending is None:
+        await query.edit_message_text("Yeh request expire ho gayi hai. /tts se dobara try karo.")
+        return
+
+    if data == "ftl:auto":
+        detected = voices.detect_language(pending["text"]) or config.DEFAULT_LANGUAGE
+        pending["language"] = detected
+        await query.edit_message_text(
+            f"Language auto-detect: {detected}\nAb voice chuno:",
+            reply_markup=_flow_gender_keyboard(detected),
+        )
+        return
+
+    if data.startswith("ftl:"):
+        language = data.split(":", 1)[1]
+        pending["language"] = language
+        await query.edit_message_text(
+            f"{language} ke liye voice chuno:", reply_markup=_flow_gender_keyboard(language)
+        )
+        return
+
+    if data.startswith("ftg:"):
+        _, gender = data.split(":", 1)
+        language = pending.get("language")
+        text = pending.get("text")
+        _PENDING.pop(key, None)
+
+        if not language or not text:
+            await query.edit_message_text("Kuch gadbad ho gayi, /tts se dobara try karo.")
+            return
+
+        voice = voices.voice_for(language, gender)
+        if not voice:
+            await query.edit_message_text(f"{language} {gender} ke liye voice available nahi hai.")
+            return
+
+        await query.edit_message_text(f"\u2705 {language} {gender.capitalize()} -- generating...")
+        await _run_tts(update, context, text, voice_override=voice, language_label=language)
+        return
 
 
 # ---------------------------------------------------------------------------
@@ -91,7 +209,14 @@ async def text_message(update: Update, context: ContextTypes.DEFAULT_TYPE) -> No
 # ---------------------------------------------------------------------------
 
 
-async def _run_tts(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> None:
+async def _run_tts(
+    update: Update,
+    context: ContextTypes.DEFAULT_TYPE,
+    text: str,
+    *,
+    voice_override: str | None = None,
+    language_label: str | None = None,
+) -> None:
     message = update.effective_message
     user = update.effective_user
     key = _state_key(update)
@@ -109,16 +234,21 @@ async def _run_tts(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str
         return
 
     prefs = utils.get_user_prefs(user.id)
-    language = prefs.get("language", config.DEFAULT_LANGUAGE)
 
-    if prefs.get("auto_detect", True):
-        detected = voices.detect_language(text)
-        if detected:
-            language = detected
-
-    voice = voices.voice_for(language, prefs.get("gender", config.DEFAULT_GENDER))
-    if not voice:
-        voice = voices.voice_for(config.DEFAULT_LANGUAGE, config.DEFAULT_GENDER)
+    if voice_override:
+        voice = voice_override
+    else:
+        # Fallback path (kept for any future caller that already knows the
+        # voice it wants, e.g. the mini app). The Telegram bot flow above
+        # always supplies voice_override -- it never reaches this branch.
+        language = prefs.get("language", config.DEFAULT_LANGUAGE)
+        if prefs.get("auto_detect", True):
+            detected = voices.detect_language(text)
+            if detected:
+                language = detected
+        voice = voices.voice_for(language, prefs.get("gender", config.DEFAULT_GENDER))
+        if not voice:
+            voice = voices.voice_for(config.DEFAULT_LANGUAGE, config.DEFAULT_GENDER)
 
     chunks = utils.split_text(text)
     if not chunks:
@@ -370,6 +500,7 @@ def register_handlers(app: Application) -> None:
 
     app.add_handler(CallbackQueryHandler(voice_callback, pattern=r"^tts_(lang|gender)"))
     app.add_handler(CallbackQueryHandler(settings_callback, pattern=r"^tts_(settings|set)"))
+    app.add_handler(CallbackQueryHandler(flow_callback, pattern=r"^ft"))
 
     # Bare-/tts follow-up text. group=1 keeps this from clashing with any
     # other text handler your existing bot may already register in group=0.

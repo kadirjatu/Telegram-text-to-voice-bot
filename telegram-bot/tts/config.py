@@ -66,6 +66,14 @@ DEFAULT_LANGUAGE = "English"
 DEFAULT_GENDER = "female"
 
 # ---------------------------------------------------------------------------
+# Mini App (Telegram Web App) -- served by the Node API server, which shells
+# out to `python -m tts.cli` to reuse this same pipeline. See
+# artifacts/api-server/src/routes/miniApp.ts.
+# ---------------------------------------------------------------------------
+_dev_domain = os.environ.get("REPLIT_DEV_DOMAIN")
+MINI_APP_URL: str | None = f"https://{_dev_domain}/api/app/" if _dev_domain else None
+
+# ---------------------------------------------------------------------------
 # Logging
 # ---------------------------------------------------------------------------
 LOG_FILE = LOG_DIR / "tts.log"

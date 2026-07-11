@@ -35,11 +35,19 @@ A Telegram bot that converts text into natural-sounding voice messages using Mic
 
 ## Product
 
-- `/tts` → prompts for text, or accepts it directly (`/tts <text>`), or converts a replied-to message — then sends back a Telegram voice message.
-- `/voice` → pick a language and male/female voice from 24 languages; `/autodetect` re-enables automatic language detection from the text.
-- `/settings` → adjust speech rate, pitch, and volume; `/myvoice` shows current settings; `/cancel` stops an in-progress generation.
-- Long text (>5000 characters) is automatically split into sequential voice messages.
+- `/tts` → prompts for text, or accepts it directly (`/tts <text>`), or converts a replied-to message. Every request then asks (inline buttons) which language and male/female voice to use before generating — nothing is silently defaulted.
+- `/voice` → sets a saved default language/voice for reference via `/myvoice`; `/autodetect` re-enables automatic language detection as a one-tap option in the per-request picker.
+- `/settings` → adjust speech rate, pitch, and volume; `/myvoice` shows current saved settings; `/cancel` stops an in-progress generation.
+- `/app` → opens the Telegram Mini App (same feature, simple purple/pink web UI): type text, tap a language chip, tap Male/Female, get an audio player + download link. Single text request only (up to 5000 characters), no chunking, by design (kept simple).
+- Long text via the bot (>5000 characters) is automatically split into sequential voice messages; the mini app caps at 5000 characters per request.
 - Works in private chats, groups, and supergroups.
+
+## Mini App architecture
+
+- Frontend: plain HTML/CSS/JS (no build step) at `artifacts/api-server/public/webapp/`, served by the existing API server at `/api/app/`.
+- Backend: new routes in `artifacts/api-server/src/routes/miniApp.ts` (`GET /api/mini-app/languages`, `POST /api/mini-app/generate`).
+- The Node routes never reimplement TTS — they shell out to `python -m tts.cli` (`telegram-bot/tts/cli.py`) via `artifacts/api-server/src/lib/pythonBridge.ts`, so the bot and the mini app always share one voice pipeline, cache, and language table.
+- Both the bot and the mini app's backend start together under the existing "Project" run button (parallel workflows) — no separate command needed.
 
 ## User preferences
 

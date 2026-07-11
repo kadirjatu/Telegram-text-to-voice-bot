@@ -12,7 +12,7 @@ from __future__ import annotations
 
 import sys
 
-from telegram import Update
+from telegram import InlineKeyboardButton, InlineKeyboardMarkup, Update, WebAppInfo
 from telegram.ext import Application, CommandHandler, ContextTypes
 
 from tts import config as tts_config
@@ -22,6 +22,14 @@ from tts.utils import get_logger
 log = get_logger()
 
 
+def _mini_app_keyboard() -> InlineKeyboardMarkup | None:
+    if not tts_config.MINI_APP_URL:
+        return None
+    return InlineKeyboardMarkup(
+        [[InlineKeyboardButton("\U0001F5B1 Open Mini App", web_app=WebAppInfo(url=tts_config.MINI_APP_URL))]]
+    )
+
+
 async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await update.effective_message.reply_text(
         "\U0001F44B Welcome!\n\n"
@@ -29,17 +37,32 @@ async def start_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> N
         "/tts -- send text and I'll turn it into a voice message\n"
         "/tts <text> -- convert immediately\n"
         "Reply to any text message with /tts to convert it\n\n"
-        "/voice -- choose a language and voice (male/female)\n"
+        "/voice -- choose a default language and voice (male/female)\n"
         "/autodetect -- let me detect the language automatically (default)\n"
         "/settings -- adjust rate, pitch and volume\n"
         "/myvoice -- see your current voice settings\n"
+        "/app -- open the Text to Voice mini app\n"
         "/cancel -- stop a voice generation in progress\n"
-        "/help -- show this message again"
+        "/help -- show this message again",
+        reply_markup=_mini_app_keyboard(),
     )
 
 
 async def help_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
     await start_command(update, context)
+
+
+async def app_command(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    keyboard = _mini_app_keyboard()
+    if keyboard is None:
+        await update.effective_message.reply_text(
+            "Mini app abhi configure nahi hai (REPLIT_DEV_DOMAIN missing)."
+        )
+        return
+    await update.effective_message.reply_text(
+        "Same Text-to-Voice features, ab ek simple app mein:",
+        reply_markup=keyboard,
+    )
 
 
 def build_application() -> Application:
@@ -54,6 +77,7 @@ def build_application() -> Application:
 
     app.add_handler(CommandHandler("start", start_command))
     app.add_handler(CommandHandler("help", help_command))
+    app.add_handler(CommandHandler("app", app_command))
 
     # Text-To-Voice feature -- fully self-contained inside tts/
     register_handlers(app)
