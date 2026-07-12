@@ -1,3 +1,4 @@
 - [Python services outside artifacts](python-services-outside-artifacts.md) — no artifact type fits a polling bot/service; run it as a plain root-level `configureWorkflow`, not `createArtifact`.
 - [Reusing Python logic from a Node service](polyglot-cli-bridge.md) — shell out via a JSON stdin/stdout CLI instead of reimplementing business logic in a second language.
 - [edge-tts blocks custom SSML](edge-tts-no-custom-ssml.md) — free backend rejects injected `<break>`/`<emphasis>` tags; use sentence-split + audio concat for pauses instead.
+- [Shared api-server missing after git import](git-imported-api-server.md) — template's api-server/mockup-sandbox never auto-register as artifacts on git import; fix with pnpm install + plain configureWorkflow, not createArtifact.

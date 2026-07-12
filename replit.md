@@ -5,8 +5,9 @@ A Telegram bot that converts text into natural-sounding voice messages using Mic
 ## Run & Operate
 
 - The bot runs via the `Telegram TTS Bot` workflow: `cd telegram-bot && python bot.py` (polling mode, no port needed)
+- The Mini App's backend runs via the `API Server` workflow (`PORT=8080 pnpm --filter @workspace/api-server run dev`), serving `/api/*` on the repl's default domain/port — needed because this repo was git-imported without the usual artifact registration, so it's a plain workflow rather than a managed artifact service.
 - Required secret: `TELEGRAM_BOT_TOKEN` — Telegram bot token from BotFather
-- This project also ships the standard pnpm-workspace artifacts (`artifacts/api-server`, `artifacts/mockup-sandbox`) that came with the template, but the bot itself is a standalone Python app and does not use them.
+- After a fresh git import/clone, run `pnpm install` at the repo root once before starting `API Server` — its `node_modules` aren't committed.
 
 ## Stack
 
