@@ -7,7 +7,7 @@ A Telegram bot that converts text into natural-sounding voice messages using Mic
 - The bot runs via the `Telegram TTS Bot` workflow: `cd telegram-bot && python bot.py` (polling mode, no port needed)
 - The Mini App's backend runs via the `API Server` workflow (`PORT=8080 pnpm --filter @workspace/api-server run dev`), serving `/api/*` on the repl's default domain/port — needed because this repo was git-imported without the usual artifact registration, so it's a plain workflow rather than a managed artifact service.
 - The OpenAI-compatible TTS REST API runs via the `TTS OpenAI API` workflow: `cd tts-api && python app.py` (port 8000, matches Railway's expected `uvicorn app:app` command).
-- Required secrets: `TELEGRAM_BOT_TOKEN` (Telegram bot token from BotFather), `API_KEY` (bearer token clients must send to `tts-api`).
+- Required secrets: `TELEGRAM_BOT_TOKEN` (Telegram bot token from BotFather), `TTS_API_KEY` (bearer token clients must send to `tts-api`; deliberately not named the generic `API_KEY` so it can't collide with an unrelated `API_KEY` used by another bot/app in the same environment).
 - After a fresh git import/clone, run `pnpm install` at the repo root once before starting `API Server` — its `node_modules` aren't committed.
 
 ## Stack
@@ -58,13 +58,13 @@ A Telegram bot that converts text into natural-sounding voice messages using Mic
 A standalone FastAPI service that exposes the same Edge-TTS engine over an OpenAI-compatible REST API, so any OpenAI-TTS-shaped client (or the bot itself, in the future, via `TTS_BASE_URL`/`TTS_API_KEY`/`TTS_MODEL`) can use it without a Telegram context. Built alongside the existing bot without touching any of its working code.
 
 - `tts-api/app.py` — FastAPI app, global exception handlers (always returns `{"error": {...}}` JSON, never a raw traceback), mounts `api.py`'s router. Entry point: `uvicorn app:app` (or `python app.py`).
-- `tts-api/api.py` — routes: `GET /health`, `GET /v1/models`, `GET /v1/audio/voices`, `POST /v1/audio/speech`. Bearer-auth via `Authorization: Bearer <API_KEY>` on every route except `/health`; fails closed (500) if `API_KEY` isn't configured at all, 401 if missing/wrong.
+- `tts-api/api.py` — routes: `GET /health`, `GET /v1/models`, `GET /v1/audio/voices`, `POST /v1/audio/speech`. Bearer-auth via `Authorization: Bearer <TTS_API_KEY>` on every route except `/health`; fails closed (500) if `TTS_API_KEY` isn't configured at all, 401 if missing/wrong.
 - `tts-api/generator.py` — thin adapter: calls the shared engine's own `_text_to_mp3` (same sentence-split + stitched pauses as the bot's voice notes) to get an mp3, then converts to the requested `response_format` (`mp3`, `wav`, `ogg`, `opus`); for `opus` it reuses the bot's own `_mp3_to_ogg_opus` ffmpeg pipeline byte-for-byte. **No TTS generation logic is duplicated** — only format conversion for formats the bot didn't need.
 - `tts-api/voices.py` — adapter that reshapes the shared `tts.voices.get_available_voices()` (edge-tts's live catalogue, 322 voices) into the OpenAI-style `{id, name, gender, locale, language}` shape; does not maintain a second voice list.
 - `tts-api/models.py` / `tts-api/config.py` / `tts-api/utils.py` — Pydantic schemas, env-based settings (`HOST`, `PORT`, `API_KEY`, `DEFAULT_MODEL`, `TEMP_DIR`), and API-layer logging/error helpers respectively.
 - **Sharing mechanism:** `tts-api/config.py` inserts `../telegram-bot` onto `sys.path` at import time, so `tts-api/generator.py` and `tts-api/voices.py` do `from tts import generator as bot_generator` / `from tts import voices as bot_voices` directly against the bot's real package — same process-local Python import, not a subprocess/CLI bridge (that pattern is reserved for the Node mini-app, which can't import Python directly).
 - Runs on Replit via the `TTS OpenAI API` workflow (port 8000). Swagger docs at `/docs`.
-- Deploy standalone to Railway (or any Docker host) with the root `Dockerfile` — it copies `telegram-bot/tts` (the shared engine) and `tts-api/` into the image, installs `tts-api/requirements.txt`, and runs `uvicorn app:app --host 0.0.0.0 --port 8000`. Configure `API_KEY` (and optionally `DEFAULT_MODEL`) as env vars on Railway; see `tts-api/.env.example`.
+- Deploy standalone to Railway (or any Docker host) with the root `Dockerfile` — it copies `telegram-bot/tts` (the shared engine) and `tts-api/` into the image, installs `tts-api/requirements.txt`, and runs `uvicorn app:app --host 0.0.0.0 --port 8000`. Configure `TTS_API_KEY` (and optionally `DEFAULT_MODEL`) as env vars on Railway; see `tts-api/.env.example`.
 
 ## User preferences
 

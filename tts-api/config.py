@@ -39,7 +39,9 @@ PORT: int = int(os.environ.get("PORT", "8000"))
 # ---------------------------------------------------------------------------
 # Auth
 # ---------------------------------------------------------------------------
-API_KEY: str = (os.environ.get("API_KEY") or "").strip()
+# Named TTS_API_KEY (not the generic API_KEY) so it never collides with an
+# unrelated API_KEY env var used by another bot/app sharing this environment.
+API_KEY: str = (os.environ.get("TTS_API_KEY") or "").strip()
 
 # ---------------------------------------------------------------------------
 # TTS defaults
