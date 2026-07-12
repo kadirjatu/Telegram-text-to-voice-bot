@@ -54,3 +54,7 @@ __pycache__/
 *.pyc
 .pythonlibs/
 uv.lock
+
+# Python / TTS OpenAI-compatible API
+tts-api/temp/
+tts-api/.env

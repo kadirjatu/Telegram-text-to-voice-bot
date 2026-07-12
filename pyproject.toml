@@ -7,6 +7,10 @@ dependencies = [
     "aiofiles>=25.1.0",
     "deep-translator>=1.11.4",
     "edge-tts>=7.2.8",
+    "fastapi>=0.139.0",
     "langdetect>=1.0.9",
+    "python-dotenv>=1.2.2",
+    "python-multipart>=0.0.32",
     "python-telegram-bot>=22.8",
+    "uvicorn[standard]>=0.51.0",
 ]
