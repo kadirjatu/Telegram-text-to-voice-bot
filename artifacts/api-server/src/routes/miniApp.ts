@@ -1,7 +1,12 @@
 import { Router, type IRouter } from "express";
 import fs from "node:fs";
-import { runTtsCli } from "../lib/pythonBridge";
+import path from "node:path";
+import { runTtsCli, TTS_CACHE_DIR } from "../lib/pythonBridge";
 import { logger } from "../lib/logger";
+
+// Cache files are always "{sha256-hex}.ogg" -- validated before touching the
+// filesystem so this route can never be used to read arbitrary paths.
+const CACHE_FILENAME_RE = /^[a-f0-9]{64}\.ogg$/;
 
 const router: IRouter = Router();
 
@@ -71,11 +76,38 @@ router.post("/mini-app/generate", async (req, res) => {
 
     res.setHeader("Content-Type", "audio/ogg");
     res.setHeader("X-Voice-Used", result.voice);
+    // Lets the mini app build a real, direct download URL (see /mini-app/file
+    // below) instead of only having the one-shot blob from this response --
+    // Telegram's in-app WebView often won't trigger a download from a blob:
+    // URL, but it will from a normal https link.
+    res.setHeader("X-Cache-File", path.basename(result.path));
     fs.createReadStream(result.path).pipe(res);
   } catch (err) {
     logger.error({ err }, "mini-app generate failed");
     res.status(502).json({ error: "The voice generation service is unavailable right now." });
   }
+});
+
+// Serves an already-generated cache file directly (real URL, not a blob:),
+// with Content-Disposition so it downloads instead of just playing inline.
+// Filename is validated against the cache's own naming pattern, so this can
+// only ever read files inside TTS_CACHE_DIR.
+router.get("/mini-app/file/:filename", (req, res) => {
+  const filename = req.params.filename;
+  if (!CACHE_FILENAME_RE.test(filename)) {
+    res.status(400).json({ error: "Invalid file reference." });
+    return;
+  }
+
+  const filePath = path.join(TTS_CACHE_DIR, filename);
+  if (!fs.existsSync(filePath)) {
+    res.status(404).json({ error: "That voice message has expired. Please generate it again." });
+    return;
+  }
+
+  res.setHeader("Content-Type", "audio/ogg");
+  res.setHeader("Content-Disposition", 'attachment; filename="voice-message.ogg"');
+  fs.createReadStream(filePath).pipe(res);
 });
 
 export default router;

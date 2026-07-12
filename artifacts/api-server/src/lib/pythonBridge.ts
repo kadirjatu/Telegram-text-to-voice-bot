@@ -16,6 +16,9 @@ const REPO_ROOT = path.resolve(ARTIFACTS_DIR, "..");
 
 export const TELEGRAM_BOT_DIR = path.join(REPO_ROOT, "telegram-bot");
 export const MINI_APP_PUBLIC_DIR = path.join(API_SERVER_DIR, "public", "webapp");
+// Same cache dir tts/config.py writes generated .ogg files into -- used to
+// serve a direct, real (non-blob) download URL for the Telegram mini app.
+export const TTS_CACHE_DIR = path.join(TELEGRAM_BOT_DIR, "data", "cache");
 
 const PYTHON_BIN_CANDIDATES = [
   path.join(REPO_ROOT, ".pythonlibs", "bin", "python3"),

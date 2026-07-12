@@ -110,12 +110,17 @@ generateBtn.addEventListener("click", async () => {
       throw new Error(errBody.error || `Server error (${res.status})`);
     }
 
+    const cacheFile = res.headers.get("X-Cache-File");
     const blob = await res.blob();
     if (currentAudioUrl) URL.revokeObjectURL(currentAudioUrl);
     currentAudioUrl = URL.createObjectURL(blob);
 
     player.src = currentAudioUrl;
-    downloadLink.href = currentAudioUrl;
+    // Telegram's in-app WebView frequently ignores blob: URLs / the anchor
+    // "download" attribute (silent no-op on tap). A real https URL to this
+    // same server survives that -- use it when we have one, falling back to
+    // the blob URL (still fine in a normal desktop/mobile browser).
+    downloadLink.href = cacheFile ? `${API_BASE}/file/${cacheFile}` : currentAudioUrl;
     playerWrap.classList.remove("hidden");
     setStatus("✅ Voice ban gayi!");
 
@@ -129,6 +134,19 @@ generateBtn.addEventListener("click", async () => {
     generateBtnLabel.textContent = "✨ Generate Voice";
     updateGenerateEnabled();
   }
+});
+
+// Inside Telegram's in-app WebView, tapping a normal <a> (even with a real
+// https URL and download attribute) often does nothing -- the WebView
+// doesn't have a download manager for it. Telegram.WebApp.openLink() hands
+// the URL to the device's real browser, which does know how to download it.
+downloadLink.addEventListener("click", (e) => {
+  if (tg && typeof tg.openLink === "function" && downloadLink.href.startsWith("http")) {
+    e.preventDefault();
+    tg.openLink(downloadLink.href);
+  }
+  // Otherwise (plain browser, no Telegram WebApp, or still a blob: URL
+  // fallback), let the anchor's normal/download behavior proceed untouched.
 });
 
 loadLanguages();
