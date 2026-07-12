@@ -1,0 +1,12 @@
+node_modules
+**/node_modules
+**/dist
+.git
+.cache
+.upm
+.pythonlibs
+attached_assets
+tts-api/temp
+telegram-bot/data/temp
+telegram-bot/data/cache
+telegram-bot/data/logs
