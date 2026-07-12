@@ -20,7 +20,7 @@ import edge_tts
 # ships no Punjabi neural voice, so we don't fake one -- see `voice_for`.
 # ---------------------------------------------------------------------------
 LANGUAGES: dict[str, dict[str, str]] = {
-    "English":    {"locale": "en-US", "male": "en-US-GuyNeural",     "female": "en-US-AriaNeural"},
+    "English":    {"locale": "en-US", "male": "en-US-AndrewNeural",  "female": "en-US-AvaNeural"},
     "Hindi":      {"locale": "hi-IN", "male": "hi-IN-MadhurNeural",  "female": "hi-IN-SwaraNeural"},
     "Urdu":       {"locale": "ur-PK", "male": "ur-PK-AsadNeural",    "female": "ur-PK-UzmaNeural"},
     "Arabic":     {"locale": "ar-SA", "male": "ar-SA-HamedNeural",   "female": "ar-SA-ZariyahNeural"},

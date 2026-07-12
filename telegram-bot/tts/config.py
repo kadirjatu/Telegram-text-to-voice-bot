@@ -58,8 +58,10 @@ DEFAULT_RATE = "+0%"
 DEFAULT_PITCH = "+0Hz"
 DEFAULT_VOLUME = "+0%"
 
-RATE_OPTIONS = ["-50%", "-25%", "+0%", "+25%", "+50%"]
-PITCH_OPTIONS = ["-50Hz", "-25Hz", "+0Hz", "+25Hz", "+50Hz"]
+# Kept subtle on purpose: pushing rate/pitch further than this makes the
+# neural voices sound noticeably artificial/robotic.
+RATE_OPTIONS = ["-5%", "-2%", "+0%", "+2%", "+5%"]
+PITCH_OPTIONS = ["-2Hz", "-1Hz", "+0Hz", "+1Hz", "+2Hz"]
 VOLUME_OPTIONS = ["-50%", "-25%", "+0%", "+25%", "+50%"]
 
 DEFAULT_LANGUAGE = "English"

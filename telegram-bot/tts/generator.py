@@ -14,7 +14,7 @@ from typing import Optional
 
 import edge_tts
 
-from . import config, utils
+from . import config, ssml, utils
 
 log = utils.get_logger()
 
@@ -58,8 +58,8 @@ def _ffmpeg_available() -> bool:
     return shutil.which("ffmpeg") is not None
 
 
-async def _text_to_mp3(text: str, voice: str, rate: str, pitch: str, volume: str, mp3_path: Path) -> None:
-    """Stream Edge-TTS audio straight to disk. Raises TTSError subclasses on failure."""
+async def _stream_one(text: str, voice: str, rate: str, pitch: str, volume: str, mp3_path: Path) -> None:
+    """One Edge-TTS request -> mp3 file. Raises TTSError subclasses on failure."""
     try:
         communicate = edge_tts.Communicate(
             text, voice, rate=rate, pitch=pitch, volume=volume
@@ -84,6 +84,88 @@ async def _text_to_mp3(text: str, voice: str, rate: str, pitch: str, volume: str
         raise EdgeServiceError(f"Speech generation failed: {exc}") from exc
 
 
+async def _concat_with_pauses(part_paths: list[Path], out_path: Path) -> None:
+    """
+    Stitch per-sentence mp3s into one file with a short silence gap between
+    each, so the voice note breathes at sentence boundaries instead of
+    reading everything flat. (edge-tts's free endpoint rejects injected
+    <break>/<emphasis> SSML tags outright -- confirmed they come back with
+    zero audio -- so this concatenation is the reliable way to get real
+    pauses.)
+    """
+    if len(part_paths) == 1:
+        shutil.copyfile(part_paths[0], out_path)
+        return
+
+    if not _ffmpeg_available():
+        raise FFmpegMissingError(
+            "FFmpeg is not installed on the server, so the voice message can't be encoded."
+        )
+
+    silence_path = utils.new_temp_path(config.TEMP_DIR, ".silence.mp3")
+    inputs = part_paths
+    try:
+        gen = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-y", "-f", "lavfi", "-i", "anullsrc=r=24000:cl=mono",
+            "-t", "0.3", "-q:a", "9", str(silence_path),
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        _, gen_err = await gen.communicate()
+        if gen.returncode == 0 and silence_path.exists():
+            inputs = []
+            for i, p in enumerate(part_paths):
+                inputs.append(p)
+                if i < len(part_paths) - 1:
+                    inputs.append(silence_path)
+        else:
+            log.warning(
+                "Silence-gap generation failed, concatenating without pauses: %s",
+                gen_err.decode(errors="ignore")[-200:],
+            )
+
+        n = len(inputs)
+        filter_str = "".join(f"[{i}:a]" for i in range(n)) + f"concat=n={n}:v=0:a=1[out]"
+        args = ["ffmpeg", "-y"]
+        for p in inputs:
+            args += ["-i", str(p)]
+        args += ["-filter_complex", filter_str, "-map", "[out]", str(out_path)]
+
+        process = await asyncio.create_subprocess_exec(
+            *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE,
+        )
+        _, stderr = await process.communicate()
+        if process.returncode != 0 or not out_path.exists():
+            raise FileCreationError(
+                f"FFmpeg failed to stitch sentence pauses together: {stderr.decode(errors='ignore')[-300:]}"
+            )
+    finally:
+        silence_path.unlink(missing_ok=True)
+
+
+async def _text_to_mp3(text: str, voice: str, rate: str, pitch: str, volume: str, mp3_path: Path) -> None:
+    """
+    Generate mp3 audio for `text`. Single-sentence text goes straight
+    through one Edge-TTS request exactly as before; multi-sentence text is
+    generated sentence-by-sentence and stitched together with short pauses
+    for a more natural, less flat-sounding result.
+    """
+    segments = ssml.split_sentences(text)
+    if len(segments) <= 1:
+        await _stream_one(text, voice, rate, pitch, volume, mp3_path)
+        return
+
+    temp_parts: list[Path] = []
+    try:
+        for i, segment in enumerate(segments):
+            part_path = utils.new_temp_path(config.TEMP_DIR, f".part{i}.mp3")
+            await _stream_one(segment, voice, rate, pitch, volume, part_path)
+            temp_parts.append(part_path)
+        await _concat_with_pauses(temp_parts, mp3_path)
+    finally:
+        for p in temp_parts:
+            p.unlink(missing_ok=True)
+
+
 async def _mp3_to_ogg_opus(mp3_path: Path, ogg_path: Path) -> None:
     """Convert MP3 -> OGG/Opus (Telegram voice message codec) via ffmpeg."""
     if not _ffmpeg_available():
@@ -91,10 +173,23 @@ async def _mp3_to_ogg_opus(mp3_path: Path, ogg_path: Path) -> None:
             "FFmpeg is not installed on the server, so the voice message can't be encoded."
         )
 
+    # Light polish pass so the voice note sounds mixed, not raw TTS output:
+    # a gentle high-pass to cut rumble, subtle compression to even out
+    # loudness, a small presence boost for clarity, and a limiter as a
+    # safety ceiling against clipping. Kept gentle on purpose -- the same
+    # "too much = artificial" rule applies to processing, not just rate/pitch.
+    audio_filters = (
+        "highpass=f=80,"
+        "acompressor=threshold=-18dB:ratio=2.5:attack=10:release=120:makeup=1.5,"
+        "equalizer=f=3000:t=q:w=1:g=2,"
+        "alimiter=limit=0.95"
+    )
+
     process = await asyncio.create_subprocess_exec(
         "ffmpeg",
         "-y",
         "-i", str(mp3_path),
+        "-af", audio_filters,
         "-c:a", "libopus",
         "-b:a", "64k",
         "-vbr", "on",
@@ -130,6 +225,11 @@ async def generate_voice_note(
     text = (text or "").strip()
     if not text:
         raise EmptyTextError("There is no text to convert.")
+
+    # Meaning-preserving cleanup (spacing/punctuation only) so the sentence
+    # flow the SSML pass below builds pauses from is well-formed even if the
+    # user's original message wasn't.
+    text = ssml.normalize_text(text)
 
     key = utils.cache_key(text, voice, rate, pitch, volume)
     cached_path = config.CACHE_DIR / f"{key}.ogg"
